@@ -20,6 +20,7 @@ CREAM_D = (205, 190, 205)  # sombra violácea sobre crema
 GOLD = (226, 176, 52)
 GOLD_D = (176, 120, 40)
 RED = (192, 57, 43)
+RED_D = (140, 38, 40)
 LILAC = (222, 212, 240)
 MOUTH = (58, 13, 8)
 
@@ -63,6 +64,19 @@ def blob(cx, cy, rx, ry, seed, lump=0.05, n=40, jowl=0.0, jaw=0.0, rot=0.0, top_
     return np.stack([cx + x * c - y * sn, cy + x * sn + y * c], 1)
 
 
+def offset(pts, d):
+    """Desplaza un contorno cerrado d px hacia dentro (d < 0: hacia fuera). Válido para las manchas de blob()."""
+    P = catmull(pts, closed=True, n=4)
+    t = np.roll(P, -1, axis=0) - np.roll(P, 1, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9
+    N = np.stack([-t[:, 1], t[:, 0]], 1)
+    # orientar la normal hacia el centroide
+    c = P.mean(0)
+    if np.mean(np.sum(N * (c - P), axis=1)) < 0:
+        N = -N
+    return P + N * d
+
+
 class Layer:
     """Capa RGBA de diseño (w x h) dibujada a 2x."""
 
@@ -95,12 +109,15 @@ class Layer:
         self.d.ellipse([(cx - rx) * S, (cy - ry) * S, (cx + rx) * S, (cy + ry) * S], fill=color + (255,))
 
     def clipped(self, shape_pts, painter):
-        """Pinta con painter(layer) en una capa temporal recortada a shape_pts."""
+        """Pinta con painter(layer) en una capa temporal recortada a shape_pts (o a la unión de una lista de formas)."""
         tmp = Layer(self.w, self.h)
         tmp.rng = self.rng
         painter(tmp)
         mask = Image.new('L', self.im.size, 0)
-        ImageDraw.Draw(mask).polygon(self._poly(catmull(shape_pts, closed=True)), fill=255)
+        md = ImageDraw.Draw(mask)
+        formas = shape_pts if isinstance(shape_pts, (list, tuple)) and len(shape_pts) and np.ndim(shape_pts[0]) == 2 else [shape_pts]
+        for f in formas:
+            md.polygon(self._poly(catmull(f, closed=True)), fill=255)
         a = ImageChops.multiply(tmp.im.getchannel('A'), mask)
         tmp.im.putalpha(a)
         self.im.alpha_composite(tmp.im)
@@ -119,7 +136,7 @@ class Layer:
         N = np.stack([-d[:, 1], d[:, 0]], 1)
         ph = self.rng.uniform(0, 6.28, 3)
         C = C + N * (wob * (0.6 * np.sin(sl / 23 + ph[0]) + 0.4 * np.sin(sl / 9 + ph[1])))[:, None]
-        pr = 0.72 + 0.28 * np.sin(sl / 37 + ph[2])
+        pr = 0.62 + 0.24 * np.sin(sl / 37 + ph[2]) + 0.14 * np.sin(sl / 11 + ph[0] * 1.7)
         tl = min(0.35, 22 / L)
         env = np.ones_like(t)
         if taper[0]:
@@ -147,6 +164,34 @@ class Layer:
             a = i * k - 3
             idx = [(j % n) for j in range(a, a + k + 7)]
             self.ink(P[idx], w=w * self.rng.uniform(0.85, 1.15), color=color, n=2)
+
+    def bordes(self, pts, w=4.5, color=INK):
+        """Contorno de lados rectos (marcos, cajas): un trazo por lado, que se pasa un poco en las esquinas."""
+        P = np.asarray(pts, float)
+        for i in range(len(P)):
+            a, b = P[i], P[(i + 1) % len(P)]
+            d = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+            self.ink([a - d * 3, (a + b) / 2, b + d * 3], w=w * self.rng.uniform(0.85, 1.15), color=color, n=3)
+
+    def silueta(self, formas, color, w=4.5):
+        """Varias formas unidas en una sola masa: solo se entinta el contorno exterior.
+
+        Truco de cel: primero se entintan todas, luego se rellenan encogidas, y el relleno
+        tapa las líneas interiores (así no se ven los círculos con que se construye una nube o un gorro).
+        """
+        for f in formas:
+            self.outline(f, w=w)
+        for f in formas:
+            self.fill(offset(f, w * 0.5), color, smooth=False, jitter=0)
+
+    def mechon(self, raiz, ang, largo, ancho, curva=0.0, color=INK):
+        """Un mechón de pelo: trazo grueso que se afila hasta una púa (bigotes, cejas, flequillos)."""
+        x, y = raiz
+        mx = x + np.cos(ang) * largo * 0.55 + np.cos(ang + np.pi / 2) * curva * largo
+        my = y + np.sin(ang) * largo * 0.55 + np.sin(ang + np.pi / 2) * curva * largo
+        tx = x + np.cos(ang + curva * 1.6) * largo
+        ty = y + np.sin(ang + curva * 1.6) * largo
+        self.ink([(x, y), (mx, my), (tx, ty)], w=ancho, color=color, taper=(False, True), wob=0.4)
 
     # ---- texturas -----------------------------------------------------
     def ticks(self, cx, cy, rx, ry, count, length=9, w=2.2, ang=None, color=FINE, alpha=190):
@@ -205,65 +250,127 @@ class Layer:
 
 
 # ---- manos ------------------------------------------------------------
-def hand(L, cx, cy, ang, scale=1.0, lit=True, ring=False, seed=1, spread=0.22):
-    """Dorso de la mano con dedos acolchados, arrugas en nudillos, uña corta y anillo."""
+def hand(L, cx, cy, ang, scale=1.0, lit=True, ring=False, seed=1, spread=0.22, espejo=False, manga=None):
+    """Dorso de la mano con dedos acolchados, arrugas en nudillos, uña corta y anillo.
+
+    espejo=True pone el pulgar al otro lado (mano contraria); manga=color dibuja el antebrazo con su manga.
+    """
     L.seed(seed)
     base = SKIN if lit else SKIN_D
     nail = SKIN_L if lit else SKIN
     ca, sa = np.cos(ang), np.sin(ang)
 
     def tr(x, y):
-        x, y = x * scale, y * scale
+        x, y = (-x if espejo else x) * scale, y * scale
         return (cx + x * ca - y * sa, cy + x * sa + y * ca)
 
-    # dedos (apuntan hacia -y en local)
-    fingers = [(-45, 100, -spread * 1.5), (-15, 118, -spread * 0.5), (15, 112, spread * 0.5), (44, 92, spread * 1.5)]
+    if manga is not None:      # antebrazo que se mete en la manga
+        arm = [tr(x, y) for x, y in ((-46, 60), (46, 60), (62, 240), (-58, 250))]
+        L.fill(arm, base, smooth=False)
+        L.ink([arm[0], arm[3]], w=3.6)
+        L.ink([arm[1], arm[2]], w=3.6)
+        cuff = [tr(x, y) for x, y in ((-70, 215), (75, 205), (95, 420), (-90, 430))]
+        L.fill(cuff, manga, smooth=False)
+        L.bordes(cuff, w=4)
+        L.fine([tr(-60, 260), tr(70, 252)], w=2.2)
+    # dedos (apuntan hacia -y en local): largos, más anchos en la raíz, con almohadillas en las falanges
+    fingers = [(-44, 128, -spread * 1.5), (-15, 150, -spread * 0.5), (15, 142, spread * 0.5), (43, 112, spread * 1.5)]
+    formas, info = [], []
     for i, (fx, ln, fa) in enumerate(fingers):
         cf, sf = np.cos(fa), np.sin(fa)
+
+        def rot(x, y, fx=fx, cf=cf, sf=sf):
+            return (fx + x * cf - y * sf, y * cf + x * sf)
         segs = []
         for side in (-1, 1):
-            for k in np.linspace(0, 1, 6):
-                y = -40 - ln * k
-                bulge = 15 + 2.5 * np.sin(k * np.pi * 3)  # almohadillas en las falanges
-                x = side * bulge * (1 - 0.15 * k)
-                segs.append((x, y))
-        left = segs[:6]
-        right = segs[6:][::-1]
-        tip = [(0, -40 - ln - 13)]
-        pts = left + tip + right
-        pts = [(fx + x * cf - y * sf, y * cf + x * sf) for x, y in pts]
-        P = [tr(x, y) for x, y in pts]
-        L.fill(P, base)
-        L.outline(P, w=3.4, pieces=2)
-        # uña corta que termina en la yema
-        nail_pts = [(-9, -40 - ln + 18), (9, -40 - ln + 18), (8, -40 - ln - 4), (0, -40 - ln - 8), (-8, -40 - ln - 4)]
-        nail_pts = [(fx + x * cf - y * sf, y * cf + x * sf) for x, y in nail_pts]
-        NP = [tr(x, y) for x, y in nail_pts]
+            for k in np.linspace(0, 1, 7):
+                y = -20 - ln * k
+                bulge = (17 - 5 * k) + 2.2 * np.sin(k * np.pi * 3)
+                segs.append((side * bulge, y))
+        pts = segs[:7] + [(0, -20 - ln - 12)] + segs[7:][::-1]
+        formas.append([tr(*rot(x, y)) for x, y in pts])
+        info.append((rot, ln))
+    th = [(-40, 20), (-78, -5), (-112, -48), (-122, -78), (-104, -86), (-82, -62), (-55, -36), (-30, -10)]
+    formas.append([tr(x, y) for x, y in th])
+    palm = blob(0, 5, 64, 60, seed + 9, lump=0.04, n=28, top_flat=0.15)
+    formas.append([tr(x, y) for x, y in palm])
+    wrist = [(-44, 40), (44, 40), (46, 120), (-44, 120)]
+    formas.append([tr(x, y) for x, y in wrist])
+    # una sola silueta: sin líneas donde los dedos se juntan con el dorso
+    L.silueta(formas, base, w=3.6)
+    for i, (rot, ln) in enumerate(info):
+        tip = -20 - ln
+        # uña corta y pálida que termina antes de la yema
+        NP = [tr(*rot(x, y)) for x, y in ((-8, tip + 22), (8, tip + 22), (8, tip + 2), (0, tip - 3), (-8, tip + 2))]
         L.fill(NP, nail)
-        L.outline(NP, w=1.8, pieces=1, color=FINE)
-        # arrugas del nudillo
-        for kk in (0.42, 0.72):
-            y = -40 - ln * kk
-            for dx in (-6, 0, 6):
-                a = (fx + dx * cf - y * sf, y * cf + dx * sf)
-                b = (fx + dx * cf - (y - 5) * sf, (y - 5) * cf + dx * sf)
-                L.fine([tr(*a), tr(*b)], w=1.8)
+        L.outline(NP, w=1.6, pieces=1, color=FINE)
+        # arrugas de los nudillos de las falanges
+        for kk in (0.38, 0.68):
+            y = -20 - ln * kk
+            for dx in (-5, 1, 6):
+                L.fine([tr(*rot(dx, y)), tr(*rot(dx + 1, y - 5))], w=1.6)
+        # bulto del nudillo grande y tendón hacia la muñeca
+        L.fine([tr(*rot(-9, -14)), tr(*rot(0, -21)), tr(*rot(9, -14))], w=2)
         if ring and i == 2:
-            yr = -40 - ln * 0.2
-            rp = [(fx + x * cf - yr * sf, yr * cf + x * sf) for x in (-17, 17)]
-            L.ink([tr(*rp[0]), tr(*rp[1])], w=9, color=GOLD_D, taper=(False, False))
-            L.ink([tr(*rp[0]), tr(*rp[1])], w=5, color=GOLD, taper=(False, False))
-    # pulgar
-    th = [(-55, 10), (-90, -15), (-112, -50), (-104, -70), (-84, -55), (-62, -32), (-40, -20)]
-    TP = [tr(x, y) for x, y in th]
-    L.fill(TP, base)
-    L.outline(TP, w=3.4, pieces=2)
-    # palma/dorso
-    palm = blob(0, 10, 70, 62, seed + 9, lump=0.04, n=28)
-    PP = [tr(x, y) for x, y in palm]
-    L.fill(PP, base)
-    L.outline(PP, w=4, pieces=3)
-    # bultos de nudillos
-    for fx, _, _ in fingers:
-        L.fine([tr(fx - 8, -38), tr(fx, -44), tr(fx + 8, -38)], w=2)
+            yr = -20 - ln * 0.18
+            L.ink([tr(*rot(-19, yr)), tr(*rot(19, yr))], w=9, color=GOLD_D, taper=(False, False))
+            L.ink([tr(*rot(-19, yr)), tr(*rot(19, yr))], w=5, color=GOLD, taper=(False, False))
+    for fx in (-30, 0, 28):
+        L.fine([tr(fx * 0.8, -5), tr(fx * 0.5, 30)], w=1.6)
+    L.fine([tr(-60, -10), tr(-48, 12)], w=2)       # pliegue del pulgar
     L.ticks(*tr(0, 15), 40 * scale, 30 * scale, 10, length=6)
+
+
+# ---- figurantes ---------------------------------------------------------
+def figurante(L, x, y, escala, semilla, ropa, piel, sombra=False):
+    """Extra de multitud: misma línea, menos marcas. (x, y) es la base del cuello.
+
+    ropa: lista de colores de la paleta de la historia; piel: (tono, tono_sombra).
+    Cada semilla da una complexión, una cabeza y un sombrero o peinado distintos.
+    """
+    rng = np.random.default_rng(semilla)
+    L.seed(semilla)
+    s = escala
+    ancho = rng.uniform(0.75, 1.35)
+    alto = rng.uniform(0.85, 1.2)
+    sk = piel[1] if sombra else piel[0]
+    col = ropa[rng.integers(len(ropa))]
+    # hombros
+    hom = blob(x, y + 150 * s, 150 * s * ancho, 130 * s, semilla + 1, lump=0.04, top_flat=0.3)
+    L.fill(hom, col)
+    L.outline(hom, w=3.4, pieces=2)
+    # cabeza grumosa con rasgos apiñados
+    hx, hy = x + rng.uniform(-8, 8) * s, y - 70 * s * alto
+    cab = blob(hx, hy, 62 * s * rng.uniform(0.85, 1.2), 78 * s * alto, semilla + 2, lump=0.07, jowl=rng.uniform(0, 0.25))
+    L.fill(cab, sk)
+    L.clipped(cab, lambda t: t.fill([(hx + 15 * s, hy - 200 * s), (hx + 200 * s, hy - 200 * s), (hx + 200 * s, hy + 200 * s), (hx - 25 * s, hy + 200 * s)],
+                                    piel[1], smooth=False, jitter=0))
+    L.outline(cab, w=3.2, pieces=2)
+    ey = hy - 6 * s
+    for dx in (-17, 17):
+        L.ellipse(hx + dx * s, ey, 4.5 * s, 5 * s, INK)
+    L.ink([(hx + 2 * s, ey + 6 * s), (hx + 10 * s, ey + 30 * s), (hx - 2 * s, ey + 34 * s)], w=2.6 * s ** 0.5)
+    boca = rng.choice(['linea', 'o', 'sonrisa'])
+    if boca == 'o':
+        L.ellipse(hx, hy + 48 * s, 9 * s, 12 * s, MOUTH)
+    elif boca == 'sonrisa':
+        L.ink([(hx - 18 * s, hy + 44 * s), (hx, hy + 52 * s), (hx + 18 * s, hy + 44 * s)], w=2.6 * s ** 0.5)
+    else:
+        L.ink([(hx - 14 * s, hy + 48 * s), (hx + 14 * s, hy + 47 * s)], w=2.6 * s ** 0.5)
+    tipo = rng.choice(['gorra', 'bombin', 'pelo', 'calvo', 'panuelo'])
+    top = hy - 78 * s * alto
+    if tipo == 'gorra':
+        g = [(hx - 66 * s, top + 22 * s), (hx - 50 * s, top - 14 * s), (hx + 50 * s, top - 14 * s), (hx + 70 * s, top + 22 * s), (hx + 105 * s, top + 30 * s)]
+        L.fill(g, ropa[(rng.integers(len(ropa)))])
+        L.outline(g, w=3, pieces=2)
+    elif tipo == 'bombin':
+        L.fill(blob(hx, top + 4 * s, 58 * s, 44 * s, semilla + 3, lump=0.02, top_flat=0.0), INK)
+        L.fill([(hx - 86 * s, top + 26 * s), (hx + 86 * s, top + 26 * s), (hx + 80 * s, top + 38 * s), (hx - 80 * s, top + 38 * s)], INK)
+    elif tipo == 'pelo':
+        pc = [INK, (150, 70, 40), CREAM][rng.integers(3)]
+        for k in range(9):
+            a = np.pi + k * np.pi / 8
+            L.mechon((hx + np.cos(a) * 50 * s, top + 30 * s + np.sin(a) * 30 * s), a + rng.normal(0, .2), 34 * s, 16 * s, color=pc)
+    elif tipo == 'panuelo':
+        L.fill(blob(hx, top + 14 * s, 70 * s, 34 * s, semilla + 4, lump=0.05), ropa[rng.integers(len(ropa))])
+        L.outline(blob(hx, top + 14 * s, 70 * s, 34 * s, semilla + 4, lump=0.05), w=2.8, pieces=2)

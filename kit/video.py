@@ -52,6 +52,86 @@ def muelle(t, t0, amp=1.0, freq=2.6, damp=5.0):
     return amp * (1 - np.exp(-damp * u) * np.cos(2 * np.pi * freq * u))
 
 
+# ------------------------------------------------------------ deformación
+# Un rig recortable solo gira, mueve y escala. Para estirar, aplastar, doblar o abrir la
+# mandíbula se deforma la capa con una malla: cada celda de la rejilla toma los píxeles de un
+# cuadrilátero de origen. Las funciones de abajo devuelven f(X, Y) -> (Xorigen, Yorigen).
+
+def deformar(capa, f, celdas=(14, 24), caja=None):
+    """Deforma una capa de diseño con una malla. caja=(x0, y0, x1, y1) limita la rejilla a una zona."""
+    w, h = capa.size
+    x0, y0, x1, y1 = caja or (0, 0, w, h)
+    xs = np.linspace(x0, x1, celdas[0] + 1).round().astype(int)
+    ys = np.linspace(y0, y1, celdas[1] + 1).round().astype(int)
+    X, Y = np.meshgrid(xs.astype(float), ys.astype(float))
+    SX, SY = f(X, Y)
+    malla = []
+    for j in range(len(ys) - 1):
+        for i in range(len(xs) - 1):
+            malla.append(((int(xs[i]), int(ys[j]), int(xs[i + 1]), int(ys[j + 1])),
+                          (SX[j, i], SY[j, i], SX[j + 1, i], SY[j + 1, i],
+                           SX[j + 1, i + 1], SY[j + 1, i + 1], SX[j, i + 1], SY[j, i + 1])))
+    out = capa.transform(capa.size, Image.MESH, malla, resample=Image.BICUBIC)
+    if caja:      # fuera de la caja, la capa queda como estaba
+        base = capa.copy()
+        base.paste((0, 0, 0, 0), (x0, y0, x1, y1))
+        base.alpha_composite(out.crop((x0, y0, x1, y1)), (x0, y0))
+        out = base
+    return out
+
+
+def estirar(pivote_xy, s, alcance=700):
+    """Estira (s > 0) o aplasta (s < 0) hacia arriba desde el pivote, más cuanto más lejos: «chicle».
+    El ancho compensa para conservar el volumen."""
+    px, py = pivote_xy
+
+    def f(X, Y):
+        d = np.clip((py - Y) / alcance, 0, 1.6)
+        v = 1 + s * d
+        return px + (X - px) * np.sqrt(v), py - (py - Y) / v
+    return f
+
+
+def mandibula(cx, y0, k, ancho=220):
+    """Baja la mitad inferior de la cara (y > y0), más en el centro: la mandíbula cae de verdad."""
+    def f(X, Y):
+        w = np.exp(-((X - cx) / ancho) ** 2)
+        Ys = np.where(Y > y0, y0 + (Y - y0) / (1 + k * w), Y)
+        return X, Ys
+    return f
+
+
+def inclinar(pivote_xy, a, alcance=900):
+    """Dobla la figura hacia un lado (a en px en la punta), en curva y no en bloque."""
+    px, py = pivote_xy
+
+    def f(X, Y):
+        d = np.clip((py - Y) / alcance, 0, 1.6)
+        return X - a * d * d, Y
+    return f
+
+
+def hinchar(c, r, k):
+    """Abomba una zona redonda (respiración de la barriga, mejillas)."""
+    cx, cy = c
+
+    def f(X, Y):
+        dx, dy = X - cx, Y - cy
+        q = np.exp(-(dx * dx + dy * dy) / (r * r))
+        s = 1 / (1 + k * q)
+        return cx + dx * s, cy + dy * s
+    return f
+
+
+def componer(*fs):
+    """Encadena deformaciones (la primera de la lista se aplica la última sobre el origen)."""
+    def f(X, Y):
+        for g in fs:
+            X, Y = g(X, Y)
+        return X, Y
+    return f
+
+
 # ----------------------------------------------------------------- salida
 class Salida:
     """Tamaño de salida (9:16) y todo lo que depende de él."""

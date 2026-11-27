@@ -7,7 +7,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from kit import tinta  # noqa: E402
-from kit.video import Salida, muelle, pivote, R, aplicar  # noqa: E402
+from kit.video import Salida, muelle, pivote, R, aplicar, deformar, estirar, mandibula  # noqa: E402
 
 
 class TestTinta(unittest.TestCase):
@@ -33,6 +33,12 @@ class TestTinta(unittest.TestCase):
             return np.asarray(L.done())
         np.testing.assert_array_equal(dibujar(), dibujar())
 
+    def test_offset_encoge_hacia_dentro(self):
+        p = tinta.blob(100, 100, 50, 50, seed=1, lump=0.0)
+        q = tinta.offset(p, 5)
+        r = np.linalg.norm(q - np.array([100, 100]), axis=1)
+        self.assertTrue(np.all(r < 47))
+
     def test_tinta_no_es_negro_puro(self):
         self.assertNotEqual(tinta.INK, (0, 0, 0))
 
@@ -54,6 +60,24 @@ class TestVideo(unittest.TestCase):
         x, y = aplicar(o.cam(300, 400, 1.0), 300, 400)
         self.assertAlmostEqual(x, 270)
         self.assertAlmostEqual(y, 480)
+
+    def test_deformar_identidad(self):
+        from PIL import Image
+        rng = np.random.default_rng(0)
+        im = Image.fromarray((rng.random((80, 60, 4)) * 255).astype(np.uint8), 'RGBA')
+        out = deformar(im, lambda X, Y: (X, Y), celdas=(4, 4))
+        self.assertLess(np.abs(np.asarray(out, int) - np.asarray(im, int)).mean(), 1.0)
+
+    def test_estirar_deja_fijo_el_pivote(self):
+        X, Y = estirar((50, 100), 0.3)(np.array([50.0, 80.0]), np.array([100.0, 40.0]))
+        self.assertAlmostEqual(X[0], 50)
+        self.assertAlmostEqual(Y[0], 100)
+        self.assertGreater(Y[1], 40)       # se toma de más cerca del pivote: estira
+
+    def test_mandibula_no_toca_lo_de_arriba(self):
+        X, Y = mandibula(50, 100, 0.5)(np.array([50.0, 50.0]), np.array([80.0, 160.0]))
+        self.assertEqual(Y[0], 80)
+        self.assertLess(Y[1], 160)
 
     def test_acabado_determinista(self):
         from PIL import Image

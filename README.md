@@ -35,8 +35,8 @@ Funciona igual en Windows, macOS y Linux (todo es CPU; no hace falta GPU).
 
 | Ruta | Qué hay |
 |---|---|
-| `kit/tinta.py` | El kit de dibujo: trazo de plumilla (Catmull-Rom, presión, puntas afiladas, temblor), manchas grumosas, contornos en varios trazos, ticks, puntos, filas de guiones, grietas, destellos, manos y la paleta. |
-| `kit/video.py` | Lo común a cualquier historia: cámara afín, articulaciones con pivote, muelles, acabado de cartoon antiguo, barridos entre planos, subtítulos, partículas de fondo, efectos de sonido sintetizados y codificación con ffmpeg. |
+| `kit/tinta.py` | El kit de dibujo: trazo de plumilla (Catmull-Rom, presión, puntas afiladas, temblor), manchas grumosas, contornos en varios trazos, siluetas unidas (varias formas con un solo contorno), lados rectos, mechones de pelo con púas, ticks, puntos, filas de guiones, grietas, destellos, manos de una pieza con antebrazo y manga, figurantes para multitudes y la paleta. |
+| `kit/video.py` | Lo común a cualquier historia: cámara afín, articulaciones con pivote, muelles, deformación por malla (estirar y aplastar, caída de mandíbula, doblar, hinchar), acabado de cartoon antiguo, barridos entre planos, subtítulos, partículas de fondo, efectos de sonido sintetizados y codificación con ffmpeg. |
 | `historias/<nombre>/reparto.py` | El reparto y los platós de esa historia (originales, uno nuevo por historia). |
 | `historias/<nombre>/escena.py` | Planos, tiempos, subtítulos y sonido de esa historia. |
 | `render.py` | Renderiza cualquier historia. |
@@ -53,7 +53,7 @@ Funciona igual en Windows, macOS y Linux (todo es CPU; no hace falta GPU).
 
 1. Cada parte del personaje (cuerpo, manos, **una cabeza por expresión**) se dibuja una sola vez a 2× y se reduce con Lanczos. Es un rig recortable: capas transparentes con su pivote.
 2. Cada parte se dibuja con su propia semilla. Por eso se redibuja idéntica y solo se mueve lo que se anima.
-3. En cada fotograma se calculan las poses (muelles con rebote) y la cámara. Cada capa se pinta con una sola transformación afín, y los fondos con paralaje.
+3. En cada fotograma se calculan las poses (muelles con rebote) y la cámara. Lo que tiene que cambiar de forma (estirarse, aplastarse, abrir la mandíbula, doblarse, respirar) se deforma con una malla antes de pintarlo. Después cada capa se pinta con una sola transformación afín. El plató va en capas de profundidad (calle, figurantes, sala, haz de luz, primer término desenfocado), con paralaje.
 4. El acabado se aplica al fotograma entero: tinta suavizada ~1 px, máscara de enfoque (radio 5, 60 %), croma desenfocado y desplazado 2 px, moteado lento, bloom, tono cálido, negros marrones, viñeta y grano solo en el brillo.
 5. Los subtítulos se queman después del acabado para que el texto quede nítido. Son amarillos (#ffe21a) con borde oscuro y entran tenues durante 3 fotogramas.
 
@@ -68,15 +68,36 @@ Funciona igual en Windows, macOS y Linux (todo es CPU; no hace falta GPU).
 
 El vídeo que acompañaba al prompt **casi seguro no se hizo así**. Tiene luz volumétrica, profundidad de campo, multitudes de cien personas, rótulos con letras sin sentido y deformaciones continuas, todo típico de generadores de imagen y vídeo con IA. Este método reproduce la *gramática* del estilo (tinta, paleta, luz con diagonales duras, ritmo, subtítulos, acabado), no ese vídeo.
 
-Parecido de la escena de ejemplo con la referencia, sin redondear: subtítulos ~85 %, paleta y acabado ~55 %, personaje ~30 %, animación ~20 %, decorados ~10–15 %. En conjunto, ~25–30 %.
+Parecido de la escena de ejemplo con la referencia, comparando fotogramas a tamaño real y sin redondear:
+
+| Aspecto | v1 | v2 (actual) |
+|---|---|---|
+| Subtítulos | ~85 % | ~85 % |
+| Paleta y acabado | ~55 % | ~60 % |
+| Dibujo del personaje | ~30 % | ~40 % |
+| Animación | ~20 % | ~30 % |
+| Decorados | ~10–15 % | ~25 % |
+| **En conjunto** | **~25–30 %** | **~35–40 %** |
+
+En el plano de reacción, con un personaje en primer plano, la v2 llega a ~40–45 %. En los planos abiertos se queda por debajo.
+
+Lo que se arregló en la v2:
+- El gorro y las manos son una sola silueta (no se ven los círculos ni las piezas).
+- El bigote y las cejas son mechones irregulares.
+- La cabeza es más grumosa.
+- Hay siete expresiones (`neutral`, `blink`, `down`, `smug`, `anger`, `shock`, `fear`).
+- Un segundo personaje reacciona.
+- El plató tiene profundidad: figurantes en el escaparate, haz de luz con polvo y primer término desenfocado.
+- Las figuras se estiran, se aplastan y abren la mandíbula.
 
 Lo que todavía la delata:
-- Los contornos son algo uniformes, el bigote es un zigzag regular y en el gorro se ven los círculos con los que está construido.
-- Los decorados son planos y sin multitudes.
-- Ningún segundo personaje reacciona.
-- Solo hay cuatro expresiones.
-- La animación de muñeco recortable no deforma la figura.
+- La línea es más blanda que la de la referencia, por el acabado y por remuestrear dos veces lo que se deforma, y algo más uniforme.
+- Las cabezas siguen siendo muy redondas y simétricas.
+- Los cuerpos son formas sencillas sin pliegues de ropa (el de Toribio es casi un tubo).
+- No hay luz volumétrica de verdad ni multitudes grandes.
+- Los brazos y las piernas casi no actúan.
+- No hay sincronía de labios (no hay voz).
 
 ## Tiempos de referencia
 
-En un contenedor en la nube (CPU), las capas tardan ~90 s la primera vez y luego salen de la caché. Los 276 fotogramas a 540×960 tardan ~95 s. A 1080×1920 hay que contar unas 4 veces más por fotograma.
+En un contenedor en la nube (CPU), las capas tardan unos 3 minutos la primera vez y luego salen de la caché. Los 276 fotogramas a 540×960 tardan ~4 minutos (las deformaciones por malla doblan el tiempo de la v1). A 1080×1920 hay que contar unas 4 veces más por fotograma.
