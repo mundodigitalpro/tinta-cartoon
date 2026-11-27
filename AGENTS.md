@@ -6,4 +6,5 @@
 - Cada historia vive en `historias/<nombre>/` con su propio reparto y sus platós. No reutilices los de otra historia. Lo que sirva para más de una historia va a `kit/`, sin efectos al importarlo.
 - Determinismo: semilla fija por parte del cuerpo y nada de aleatoriedad sin semilla ni dependencia del reloj.
 - Verificación: `python -m unittest discover -s tests -v`, `python -m py_compile` de lo modificado y `python render.py <historia> --hoja` antes de cualquier render largo. Empieza a 540 de ancho.
+- Voz: Google Cloud Text-to-Speech con `kit/voz.py` (en la nube, la clave la pone el proxy; en un PC, `GOOGLE_API_KEY`). No introduzcas otros servicios de pago ni clonación de voces. Los subtítulos nunca se adelantan a la voz.
 - No versiones `cache/`, `salidas/`, MP4 ni WAV.

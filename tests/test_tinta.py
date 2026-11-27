@@ -39,6 +39,18 @@ class TestTinta(unittest.TestCase):
         r = np.linalg.norm(q - np.array([100, 100]), axis=1)
         self.assertTrue(np.all(r < 47))
 
+    def test_ik_lleva_la_muneca_al_objetivo(self):
+        for codo in (-1, 1):
+            a1, a2, E = tinta.ik((70, 1300), (190, 1110), 330, 300, codo)
+            self.assertAlmostEqual(np.linalg.norm(E - np.array([70, 1300])), 330, places=3)
+            W = E + 300 * np.array([-np.sin(a2), np.cos(a2)])
+            np.testing.assert_allclose(W, [190, 1110], atol=1e-6)
+
+    def test_masa_bulto_donde_se_pide(self):
+        p = tinta.masa(0, 0, 100, 100, seed=1, lump=0.0, bultos=((np.pi / 2, 0.3, 0.3),), n=64)
+        r = np.linalg.norm(p, axis=1)
+        self.assertAlmostEqual(np.degrees(np.arctan2(p[np.argmax(r), 1], p[np.argmax(r), 0])), 90, delta=6)
+
     def test_tinta_no_es_negro_puro(self):
         self.assertNotEqual(tinta.INK, (0, 0, 0))
 

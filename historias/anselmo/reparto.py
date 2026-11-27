@@ -162,17 +162,25 @@ def head(expr='neutral'):
         L.fine([(cx + sx * 305, cy + 5), (cx + sx * 330, cy + 30), (cx + sx * 312, cy + 70)], w=2.4)
     # cabeza: masa grumosa con papada y un chichón en el cráneo
     L.seed(1)
-    hp = blob(cx, cy, 318, 345, 3, lump=0.07, jowl=0.22, jaw=jaw)
-    bump = blob(cx - 150, cy - 255, 120, 90, 17, lump=0.05)
+    # papadas desiguales, mofletes, mentón y un chichón en el cráneo: nada de círculo
+    hp = masa(cx, cy, 300, 335, 3, lump=0.05, bultos=(
+        (np.pi / 2, 0.07, 0.30),            # mentón
+        (np.pi / 2 - 0.72, 0.16, 0.30),     # papada derecha
+        (np.pi / 2 + 0.80, 0.19, 0.28),     # papada izquierda, más caída
+        (0.10, 0.07, 0.30), (np.pi - 0.15, 0.09, 0.28),    # mofletes
+        (-np.pi / 2 - 0.85, 0.10, 0.28),    # chichón
+        (-np.pi / 2 + 0.55, -0.05, 0.25),   # hundimiento de la sien
+    ))
+    sn = np.sin(np.arctan2(hp[:, 1] - cy, hp[:, 0] - cx))
+    hp[:, 1] += jaw * np.clip(sn, 0, None) ** 2      # la mandíbula cae con la boca abierta
 
     def paint(t):
         t.fill(hp, SKIN, jitter=0)
-        t.fill(bump, SKIN, jitter=0)
         t.fill([(cx + 150, cy - 450), (cx + 460, cy - 450), (cx + 460, cy + 560), (cx + 20, cy + 560)], SKIN_D, smooth=False, jitter=0)
         t.fill(blob(cx, cy + 330 + jaw, 260, 70, 5, lump=0.05), SKIN_D)
         t.fill(blob(cx - 110, cy - 215, 95, 38, 6, rot=-0.2), SKIN_L)
         t.fill(blob(cx - 190, cy + 120, 52 + (14 if expr == 'smug' else 0), 34, 8), SKIN_L)
-    L.clipped([hp, bump], paint)
+    L.clipped(hp, paint)
     L.seed(2)
     for k, yy in enumerate((-150, -118, -88)):
         for a, b in ((-120, -25), (10, 110)):
@@ -247,8 +255,20 @@ def body():
         for y in range(1100, 1960, 70):
             t.fill([(cx - 560, y), (cx + 560, y), (cx + 560, y + 10), (cx - 560, y + 10)], (88, 70, 150), smooth=False, jitter=0)
         t.fill([(cx + 180, 1050), (cx + 600, 1050), (cx + 600, 1960), (cx + 320, 1960)], COBALT_D, smooth=False, jitter=0)
-        t.ticks(cx - 300, 1500, 120, 300, 30, length=8, color=INK, alpha=120)   # arrugas de la tela
     L.clipped(torso, shirt)
+    # pliegues de tensión desde las axilas y el pecho, y de compresión sobre la barriga
+    L.seed(41)
+    L.tension((cx - 430, 1290), np.linspace(-0.35, 0.45, 4), 190, w=3.4)
+    L.tension((cx + 430, 1290), np.pi - np.linspace(-0.35, 0.45, 4), 190, w=3.4)
+    L.zeta((cx - 380, 1560), 0.15, n=3, largo=46)
+    L.zeta((cx + 390, 1600), np.pi - 0.15, n=3, largo=46)
+    for sx in (-1, 1):
+        L.pliegue((cx + sx * 330, 1700), (cx + sx * 360, 1900), w=3.4, curva=0.1 * sx)
+    # tapeta con botones que asoma por encima del delantal
+    L.pliegue((cx, 1150), (cx + 4, 1300), w=3.2, curva=0.02)
+    for y in (1190, 1265):
+        L.ellipse(cx + 18, y, 9, 9, CREAM)
+        L.outline(blob(cx + 18, y, 9, 9, int(y), lump=0.0, n=12), w=2.4, pieces=1)
     L.outline(torso, w=5, pieces=3)
     apron = [(cx - 300, 1960), (cx - 280, 1420), (cx - 230, 1300), (cx + 230, 1300), (cx + 280, 1420), (cx + 300, 1960)]
 
@@ -256,9 +276,13 @@ def body():
         t.fill(apron, CREAM, jitter=0)
         t.fill([(cx + 110, 1250), (cx + 400, 1250), (cx + 400, 1960), (cx + 230, 1960)], CREAM_D, smooth=False, jitter=0)
         t.dots(cx - 60, 1600, 200, 250, 70, r=3, color=(255, 252, 240))
-        for x in (-150, -20, 120):
-            t.fine([(cx + x, 1700), (cx + x + 10, 1800), (cx + x + 4, 1900)], w=2.4)
     L.clipped(apron, ap)
+    # el delantal cuelga de la barriga: pliegues largos verticales y uno de tensión en el lazo
+    L.seed(42)
+    for x, cu in ((-200, 0.06), (-90, -0.04), (40, 0.05), (170, -0.06)):
+        L.pliegue((cx + x, 1680), (cx + x + 14, 1940), w=3.4, curva=cu)
+    L.tension((cx - 285, 1430), np.linspace(-0.25, 0.5, 3), 130, w=3)
+    L.tension((cx + 285, 1430), np.pi - np.linspace(-0.25, 0.5, 3), 130, w=3)
     L.outline(apron, w=4.5, pieces=2)
     for sx in (-1, 1):
         L.fill([(cx + sx * 230, 1300), (cx + sx * 200, 1300), (cx + sx * 150, 1110), (cx + sx * 185, 1110)], CREAM, smooth=False)
@@ -269,10 +293,64 @@ def body():
     return L.done()
 
 
-def hands_up():
-    L = Layer(W, H)
-    hand(L, 170, 1260, -0.35, 1.25, lit=True, ring=False, seed=60, spread=0.3, espejo=True, manga=COBALT)
-    hand(L, 910, 1260, 0.35, 1.25, lit=False, ring=True, seed=61, spread=0.3, manga=COBALT_D)
+# Brazos articulados: cada segmento se dibuja apuntando hacia abajo (+y) desde su pivote.
+BRAZO = 330          # hombro -> codo
+ANTEBRAZO = 300      # codo -> muñeca
+PIV_BRAZO = (160, 80)
+PIV_ANTE = (130, 50)
+PIV_MANO = (200, 40)
+
+
+def brazo(lado):
+    """Hombro y brazo con manga corta de cuadros (lado 'izq' a la luz, 'der' a la sombra)."""
+    L = Layer(320, 560)
+    L.seed(43 if lado == 'izq' else 44)
+    px, py = PIV_BRAZO
+    col = COBALT if lado == 'izq' else COBALT_D
+    piel = SKIN if lado == 'izq' else SKIN_D
+    # brazo desnudo bajo la manga (hasta el codo, algo más allá para solapar)
+    bare = [(px - 72, py + 200), (px + 72, py + 200), (px + 64, py + BRAZO + 40), (px - 62, py + BRAZO + 40)]
+    L.fill(bare, piel, smooth=False)
+    L.ink([bare[0], bare[3]], w=3.8)
+    L.ink([bare[1], bare[2]], w=3.8)
+    L.ticks(px, py + 280, 50, 40, 14, length=7)
+    sleeve = masa(px, py + 110, 108, 165, 45, lump=0.03, bultos=((np.pi / 2, 0.12, 0.6),))
+
+    def tela(t):
+        t.fill(sleeve, col, jitter=0)
+        for x in range(-140, 160, 70):
+            t.fill([(px + x, 0), (px + x + 14, 0), (px + x + 14, 400), (px + x, 400)], (70, 104, 190) if lado == 'izq' else (52, 76, 150), smooth=False, jitter=0)
+        for y in range(10, 400, 70):
+            t.fill([(px - 160, y), (px + 160, y), (px + 160, y + 10), (px - 160, y + 10)], (88, 70, 150), smooth=False, jitter=0)
+    L.clipped(sleeve, tela)
+    L.zeta((px, py + 225), 0.0, n=2, largo=60, w=3)        # dobladillo recogido
+    L.pliegue((px - 40, py + 40), (px - 60, py + 170), w=3)
+    L.outline(sleeve, w=4.6, pieces=3)
+    return L.done()
+
+
+def antebrazo(lado):
+    """Antebrazo grueso con vello y arrugas del codo."""
+    L = Layer(260, 420)
+    L.seed(46 if lado == 'izq' else 47)
+    px, py = PIV_ANTE
+    piel = SKIN if lado == 'izq' else SKIN_D
+    fa = masa(px, py + 150, 72, 190, 48, lump=0.03, bultos=((-np.pi / 2, 0.08, 0.5), (0.2, 0.10, 0.5)))
+    L.clipped(fa, lambda t: (t.fill(fa, piel, jitter=0),
+                             t.fill([(px + 20, 0), (px + 200, 0), (px + 200, 420), (px + 40, 420)], SKIN_D, smooth=False, jitter=0)))
+    L.ticks(px - 10, py + 170, 45, 120, 40, length=8, ang=1.3, color=INK, alpha=150)   # vello
+    L.zeta((px, py + 10), 0.0, n=3, largo=36, w=2.6)                                  # arrugas del codo
+    L.outline(fa, w=4.4, pieces=3)
+    return L.done()
+
+
+def mano(lado, anillo=False, abertura=0.3):
+    """Mano de una pieza que cuelga de la muñeca (los dedos apuntan hacia +y)."""
+    L = Layer(400, 520)
+    s = 1.25
+    px, py = PIV_MANO
+    hand(L, px, py + 120 * s, np.pi, s, lit=(lado == 'izq'), ring=anillo, seed=60 if lado == 'izq' else 61,
+         spread=abertura, espejo=(lado == 'der'))
     return L.done()
 
 
@@ -352,8 +430,12 @@ def toribio_head(expr='neutral'):
     return L.done()
 
 
+T_HOMBROS = ((375, 960), (705, 960))
+T_BRAZO, T_ANTE = 250, 230
+
+
 def toribio_body():
-    """Cuerpo flaco: cuello largo, jersey de punto rojo con filas de guiones, brazos caídos."""
+    """Cuerpo flaco: cuello largo, cuello de camisa, jersey de punto con hombros caídos y cintura, pantalón."""
     L = Layer(W, H)
     L.seed(370)
     cx = 540
@@ -361,22 +443,63 @@ def toribio_body():
     L.fill(neck, SKIN_D, smooth=False)
     L.ink([neck[0], neck[3]], w=3.6)
     L.ink([neck[1], neck[2]], w=3.6)
-    torso = [(cx - 190, 1950), (cx - 200, 1100), (cx - 170, 940), (cx - 60, 880), (cx + 60, 880), (cx + 170, 940),
-             (cx + 200, 1100), (cx + 190, 1950)]
-
+    trous = [(cx - 150, 1620), (cx + 150, 1620), (cx + 165, 1960), (cx - 165, 1960)]
+    L.fill(trous, COBALT_D, smooth=False)
+    L.bordes(trous, w=4)
+    L.pliegue((cx - 10, 1640), (cx - 20, 1950), w=3)
+    L.zeta((cx - 90, 1690), 0.1, n=2, largo=40)
+    # hombros caídos y huesudos, axilas, cintura estrecha y bajo recto
+    torso = [(cx - 60, 878), (cx - 175, 915), (cx - 205, 975), (cx - 190, 1080), (cx - 150, 1330), (cx - 140, 1450),
+             (cx - 158, 1645), (cx + 158, 1645), (cx + 140, 1450), (cx + 150, 1330), (cx + 190, 1080), (cx + 205, 975),
+             (cx + 175, 915), (cx + 60, 878)]
     def jersey(t):
         t.fill(torso, RED, jitter=0)
-        t.fill([(cx + 40, 850), (cx + 260, 850), (cx + 260, 1960), (cx + 110, 1960)], RED_D, smooth=False, jitter=0)
-        t.dash_rows(cx - 210, 960, cx + 210, 1950, gap=26, length=9, w=2.0)
+        t.fill([(cx + 40, 820), (cx + 260, 820), (cx + 260, 1700), (cx + 110, 1700)], RED_D, smooth=False, jitter=0)
+        t.dash_rows(cx - 230, 960, cx + 230, 1560, gap=26, length=9, w=2.0)
+        for x in range(-200, 210, 18):              # elástico del bajo
+            t.ink([(cx + x, 1585), (cx + x + 2, 1650)], w=2.2, color=FINE, alpha=170)
     L.clipped(torso, jersey)
+    L.seed(373)
+    L.tension((cx, 1260), [np.pi / 2 + d for d in (-0.5, -0.15, 0.2)], 200, w=3, desde=0.5)   # el jersey cuelga
+    L.zeta((cx + 120, 1430), np.pi - 0.2, n=2, largo=44)
     L.outline(torso, w=4.6, pieces=3)
-    collar = blob(cx, 900, 80, 28, 371, lump=0.03)
-    L.fill(collar, RED_D)
-    L.outline(collar, w=3.6, pieces=2)
+    # cuello de camisa crema por encima del jersey
     for sx in (-1, 1):
-        arm = [(cx + sx * 175, 960), (cx + sx * 215, 1000), (cx + sx * 240, 1500), (cx + sx * 200, 1520), (cx + sx * 175, 1100)]
-        L.fill(arm, RED if sx < 0 else RED_D)
-        L.outline(arm, w=4, pieces=2)
+        pt = [(cx, 905), (cx + sx * 85, 880), (cx + sx * 70, 960)]
+        L.fill(pt, CREAM, smooth=False)
+        L.bordes(pt, w=3.4)
+    return L.done()
+
+
+def toribio_brazo():
+    L = Layer(200, 360)
+    L.seed(374)
+    px, py = 100, 50
+    a = masa(px, py + 110, 52, 145, 375, lump=0.03)
+    L.clipped(a, lambda t: (t.fill(a, RED, jitter=0), t.dash_rows(px - 60, py, px + 60, py + 260, gap=26, length=9, w=2.0)))
+    L.pliegue((px - 20, py + 60), (px - 30, py + 200), w=2.8)
+    L.outline(a, w=4.2, pieces=2)
+    return L.done()
+
+
+def toribio_ante():
+    L = Layer(200, 340)
+    L.seed(376)
+    px, py = 100, 40
+    a = masa(px, py + 100, 46, 130, 377, lump=0.03)
+    L.clipped(a, lambda t: (t.fill(a, RED_D, jitter=0), t.dash_rows(px - 60, py, px + 60, py + 200, gap=26, length=9, w=2.0)))
+    L.zeta((px, py + 20), 0.0, n=2, largo=30, w=2.6)
+    cuff = [(px - 44, py + 200), (px + 44, py + 200), (px + 40, py + 232), (px - 40, py + 232)]
+    L.fill(cuff, RED, smooth=False)
+    L.bordes(cuff, w=3.4)
+    L.outline(a, w=4.2, pieces=2)
+    return L.done()
+
+
+def toribio_mano(lado):
+    L = Layer(300, 380)
+    hand(L, 150, 40 + 120 * 0.9, np.pi, 0.9, lit=(lado == 'izq'), seed=380 if lado == 'izq' else 381,
+         spread=0.35, espejo=(lado == 'der'))
     return L.done()
 
 
@@ -477,12 +600,36 @@ def bakery():
 
 
 def haz():
-    """Haz de luz del escaparate: polvo en el aire, semitransparente (se desenfoca al montar)."""
-    L = Layer(BW, BH)
+    """Haz de luz del escaparate: se apaga con la distancia y tiene rayos (luz volumétrica)."""
+    from PIL import Image, ImageDraw, ImageFilter
     x0, y0, x1, y1 = WIN
-    L.fill([(x0, y0), (x1, y0 - 20), (1000, 1340), (380, 1380)], (255, 214, 170), smooth=False, jitter=0, alpha=70)
-    L.fill([(x0 + 120, y0), (x1 - 80, y0), (850, 1300), (520, 1320)], (255, 228, 190), smooth=False, jitter=0, alpha=45)
-    return L.done()
+    w, h = BW, BH
+    poly = [(x0, y0), (x1, y0 - 20), (1060, 1360), (360, 1400)]
+    mask = Image.new('L', (w, h), 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    m = np.asarray(mask, float) / 255
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    # coordenada a lo largo del haz (0 en la ventana, 1 en el suelo) y a lo ancho
+    eje = np.array([700 - (x0 + x1) / 2, 1380 - y0], float)
+    L_ = np.linalg.norm(eje)
+    u = ((xx - (x0 + x1) / 2) * eje[0] + (yy - y0) * eje[1]) / L_ ** 2
+    v = ((xx - (x0 + x1) / 2) * eje[1] - (yy - y0) * eje[0]) / L_
+    rng = np.random.default_rng(81)
+    rayos = np.zeros_like(v)
+    for k in range(7):
+        f, ph, amp = rng.uniform(0.01, 0.05), rng.uniform(0, 6.28), rng.uniform(0.3, 1)
+        rayos += amp * np.sin(v * f + ph)
+    rayos = 0.65 + 0.35 * (rayos - rayos.min()) / (np.ptp(rayos) + 1e-9)
+    alfa = m * np.clip(1 - u, 0, 1) ** 1.4 * rayos * 150
+    rgb = np.zeros((h, w, 4), np.uint8)
+    rgb[..., 0], rgb[..., 1], rgb[..., 2] = 255, 222, 180
+    rgb[..., 3] = alfa.clip(0, 255).astype(np.uint8)
+    im = Image.fromarray(rgb, 'RGBA')
+    # resplandor en la propia ventana
+    g = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(g).rectangle([x0, y0, x1, y1], fill=(255, 240, 215, 120))
+    im.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
+    return im
 
 
 def mostrador():
@@ -557,4 +704,188 @@ def coin():
     L.fill(lip, CREAM)
     L.clipped(lip, lambda t: t.fill([(cx + 80, cy + 50), (cx + 300, cy + 50), (cx + 300, cy + 300), (cx + 20, cy + 300)], CREAM_D, smooth=False, jitter=0))
     L.outline(lip, w=4.5, pieces=2)
+    return L.done()
+
+
+# ----------------------------------------------------------------- la calle (plano general)
+CW, CH = 1500, 2300
+CALLE = (-210, -190)     # desplazamiento del plató de la calle respecto al espacio de diseño
+
+
+def calle():
+    """Calle de día: cielo pálido, fachadas al sol con sombras azul violeta en diagonal, adoquines."""
+    L = Layer(CW, CH)
+    L.seed(600)
+    L.fill([(0, 0), (CW, 0), (CW, CH), (0, CH)], (196, 214, 238), smooth=False, jitter=0)
+    for i, (x, y, r) in enumerate(((260, 260, 120), (420, 230, 90), (1100, 320, 140), (1260, 300, 100))):
+        nube = blob(x, y, r, r * 0.55, 610 + i, lump=0.08)
+        L.fill(nube, (246, 240, 228))
+        L.outline(nube, w=3, pieces=2, color=FINE)
+    fachadas = [(0, 520, 330, CREAM), (330, 420, 640, SKIN_L), (640, 600, 950, LILAC), (950, 470, 1240, CREAM), (1240, 560, 1500, SKIN_L)]
+    for i, (a, top, b, col) in enumerate(fachadas):
+        f = [(a, top), (b, top), (b, 1500), (a, 1500)]
+        L.fill(f, col, smooth=False)
+        roof = [(a - 20, top), (b + 20, top), (b - 10, top - 90), (a + 10, top - 90)]
+        L.fill(roof, RED, smooth=False)
+        L.dash_rows(a, top - 80, b, top - 8, gap=18, length=14, w=2.2)
+        L.bordes(roof, w=4)
+        for wy in range(top + 80, 1300, 210):
+            for wx in range(a + 50, b - 60, 120):
+                v = [(wx, wy), (wx + 70, wy), (wx + 70, wy + 120), (wx, wy + 120)]
+                L.fill(v, COBALT, smooth=False)
+                L.bordes(v, w=3.2)
+                L.ink([(wx - 8, wy + 126), (wx + 78, wy + 126)], w=5)
+        L.bordes(f, w=4.2)
+        for k in range(10):                     # desconchones con grietas
+            L.crack(a + L.rng.uniform(20, b - a - 20), L.rng.uniform(top + 60, 1450), L.rng.uniform(0, 6.28), 50, depth=1)
+    # sombra azul violeta en diagonal dura sobre las fachadas
+    L.fill([(700, 380), (1500, 380), (1500, 1500), (1080, 1500)], (150, 140, 200), smooth=False, jitter=0, alpha=110)
+    # adoquines: hiladas rotas
+    L.fill([(0, 1500), (CW, 1500), (CW, CH), (0, CH)], (205, 160, 130), smooth=False, jitter=0)
+    for r, y in enumerate(range(1520, CH, 44)):
+        off = (r % 2) * 40
+        for x in range(-40 + off, CW, 80):
+            if L.rng.random() < 0.8:
+                L.ink([(x + 6, y + 36), (x + 72, y + 37)], w=2.2, color=FINE, alpha=170)
+                L.ink([(x + 74, y + 4), (x + 74, y + 34)], w=2, color=FINE, alpha=170)
+    L.fill([(900, 1500), (CW, 1500), (CW, CH), (500, CH)], (130, 110, 170), smooth=False, jitter=0, alpha=120)
+    L.ink([(0, 1500), (CW, 1500)], w=5)
+    return L.done()
+
+
+def bandera(i):
+    """Estandarte del rey colgado de un balcón (se ondula al montar)."""
+    L = Layer(CW, CH)
+    L.seed(620 + i)
+    x = (180, 760, 1120)[i]
+    y = (430, 480, 445)[i]       # altos, por encima de las cabezas de la guardia
+    b = [(x, y), (x + 150, y), (x + 150, y + 330), (x + 75, y + 280), (x, y + 330)]
+    L.fill(b, GOLD, smooth=False)
+    L.fill([(x + 55, y), (x + 95, y), (x + 95, y + 300), (x + 55, y + 300)], RED, smooth=False)
+    crown = [(x + 40, y + 120), (x + 45, y + 70), (x + 62, y + 100), (x + 75, y + 60), (x + 88, y + 100), (x + 105, y + 70), (x + 110, y + 120)]
+    L.fill(crown, GOLD_D, smooth=False)
+    L.bordes(crown, w=2.6)
+    L.bordes(b, w=4)
+    L.ink([(x - 20, y), (x + 170, y)], w=7)
+    return L.done()
+
+
+def multitud(fila):
+    """Filas de curiosos: al fondo muchos y pequeños, delante pocos y grandes."""
+    L = Layer(CW, CH)
+    ropa = [COBALT, RED, GOLD, CREAM, COBALT_D, LILAC]
+    # (cuántos, escala, cuello, suelo): de pie en la acera, cada fila tapa los pies de la anterior
+    n, escala, y, suelo = ((20, 0.36, 1330, 1525), (14, 0.5, 1360, 1600), (9, 0.68, 1400, 1700))[fila]
+    rng = np.random.default_rng(700 + fila)
+    xs = np.linspace(30, CW - 30, n) + rng.uniform(-25, 25, n)
+    for i in rng.permutation(n):
+        x = xs[i]
+        figurante(L, x, y + rng.uniform(-25, 25), escala * rng.uniform(0.9, 1.12), 710 + fila * 40 + int(i), ropa, (SKIN, SKIN_D),
+                  sombra=(x > 950), suelo=suelo + rng.uniform(-10, 10))
+    return L.done()
+
+
+GUARDIAS = ('grande', 'flaco', 'bajo')
+G_CADERA = (300, 700)      # pivote de las piernas en la capa del guardia
+G_PIERNA = (100, 30)
+
+
+def guardia(tipo):
+    """Guardia del rey: casco dorado con penacho, casaca cobalto con cinturón, alabarda. Tres complexiones."""
+    L = Layer(600, 1100)
+    L.seed(800 + GUARDIAS.index(tipo))
+    cx, hip = 300, 700
+    ancho = {'grande': 210, 'flaco': 120, 'bajo': 160}[tipo]
+    alto = {'grande': 420, 'flaco': 470, 'bajo': 320}[tipo]
+    top = hip - alto
+    # alabarda (detrás del brazo)
+    L.fill([(cx + ancho + 20, 40), (cx + ancho + 34, 40), (cx + ancho + 34, 1080), (cx + ancho + 20, 1080)], (120, 70, 50), smooth=False)
+    L.bordes([(cx + ancho + 20, 40), (cx + ancho + 34, 40), (cx + ancho + 34, 1080), (cx + ancho + 20, 1080)], w=3)
+    hoja = [(cx + ancho + 27, 0), (cx + ancho + 50, 60), (cx + ancho + 120, 90), (cx + ancho + 110, 170), (cx + ancho + 34, 150), (cx + ancho + 20, 150),
+            (cx + ancho - 30, 120), (cx + ancho + 20, 100)]
+    L.fill(hoja, (205, 210, 228), smooth=False)
+    L.fill([(cx + ancho + 60, 80), (cx + ancho + 120, 90), (cx + ancho + 110, 170), (cx + ancho + 50, 150)], (150, 150, 190), smooth=False)
+    L.bordes(hoja, w=3.6)
+    # casaca
+    # casaca: hombros, pecho y faldón acampanado por debajo del cinturón
+    torso = [(cx, top - 5), (cx + ancho * 0.75, top + 15), (cx + ancho, top + 85), (cx + ancho * 0.92, hip - 70),
+             (cx + ancho * 1.08, hip + 80), (cx - ancho * 1.08, hip + 80), (cx - ancho * 0.92, hip - 70),
+             (cx - ancho, top + 85), (cx - ancho * 0.75, top + 15)]
+
+    def casaca(t):
+        t.fill(torso, COBALT, jitter=0)
+        t.fill([(cx + 30, top - 100), (cx + 400, top - 100), (cx + 400, hip + 200), (cx + 80, hip + 200)], COBALT_D, smooth=False, jitter=0)
+        t.fill([(cx - 300, hip - 70), (cx + 300, hip - 70), (cx + 300, hip - 30), (cx - 300, hip - 30)], (120, 70, 50), smooth=False, jitter=0)
+    L.clipped(torso, casaca)
+    L.tension((cx, hip - 50), [-np.pi / 2 + d for d in (-0.7, -0.3, 0.3, 0.7)], alto * 0.45, w=3, desde=0.3)
+    for y in np.linspace(top + 80, hip - 100, 4):
+        L.ellipse(cx + 6, y, 8, 8, GOLD)
+    L.fill([(cx - 20, hip - 75), (cx + 32, hip - 75), (cx + 32, hip - 25), (cx - 20, hip - 25)], GOLD, smooth=False)
+    L.bordes([(cx - 20, hip - 75), (cx + 32, hip - 75), (cx + 32, hip - 25), (cx - 20, hip - 25)], w=2.6)
+    L.outline(torso, w=4.6, pieces=3)
+    L.pliegue((cx - ancho * 0.5, hip - 20), (cx - ancho * 0.7, hip + 75), w=3)
+    L.pliegue((cx + ancho * 0.3, hip - 20), (cx + ancho * 0.45, hip + 75), w=3)
+    # cuello
+    L.fill([(cx - 32, top + 10), (cx + 32, top + 10), (cx + 30, top - 40), (cx - 30, top - 40)], SKIN_D, smooth=False)
+    # brazo que sujeta la alabarda
+    arm = masa(cx + ancho - 10, top + 170, 50, 160, 802, lump=0.03)
+    L.fill(arm, COBALT_D)
+    L.zeta((cx + ancho - 10, top + 190), 0.2, n=2, largo=40)
+    L.outline(arm, w=4.2, pieces=2)
+    L.fill(blob(cx + ancho + 25, top + 330, 40, 36, 803, lump=0.05), SKIN_D)
+    L.outline(blob(cx + ancho + 25, top + 330, 40, 36, 803, lump=0.05), w=3.6, pieces=2)
+    # cabeza caricaturizada: cada uno con su rasgo
+    hy = top - 110
+    if tipo == 'grande':
+        hd = masa(cx, hy, 120, 120, 804, bultos=((np.pi / 2, 0.45, 0.5),))         # mandíbula enorme
+    elif tipo == 'flaco':
+        hd = masa(cx, hy, 78, 125, 805, bultos=((np.pi / 2, 0.15, 0.3),))
+    else:
+        hd = masa(cx, hy, 105, 100, 806, bultos=((np.pi / 2 - 0.6, 0.1, 0.4), (np.pi / 2 + 0.6, 0.1, 0.4)))
+    L.clipped(hd, lambda t: (t.fill(hd, SKIN, jitter=0),
+                             t.fill([(cx + 20, hy - 300), (cx + 300, hy - 300), (cx + 300, hy + 300), (cx - 30, hy + 300)], SKIN_D, smooth=False, jitter=0)))
+    L.outline(hd, w=4.4, pieces=3)
+    for dx in (-28, 28):
+        L.ellipse(cx + dx, hy + 5, 6, 7, INK)
+        L.ink([(cx + dx - 16, hy - 10), (cx + dx + 16, hy - 6)], w=6)
+    if tipo == 'flaco':      # nariz larguísima
+        L.fill([(cx - 5, hy), (cx + 70, hy + 60), (cx + 20, hy + 70), (cx - 15, hy + 50)], SKIN, smooth=True)
+        L.outline([(cx - 5, hy), (cx + 70, hy + 60), (cx + 20, hy + 70), (cx - 15, hy + 50)], w=3.4, pieces=1)
+    else:
+        nz = blob(cx + 6, hy + 40, 26, 22, 807, lump=0.05)
+        L.fill(nz, SKIN)
+        L.outline(nz, w=3.4, pieces=1)
+    if tipo == 'bajo':       # barba de mechones claros
+        for i in range(14):
+            a = np.pi / 2 + (i / 13 - 0.5) * 2.2
+            L.mechon((cx + np.cos(a) * 70, hy + 50 + np.sin(a) * 40), a, L.rng.uniform(40, 70), 22, color=CREAM)
+    else:
+        for i in range(12):
+            k = i / 11
+            L.mechon((cx - 70 + 140 * k, hy + 72), np.pi / 2 + (k - 0.5) * 1.6, L.rng.uniform(16, 30), 13)
+    L.ink([(cx - 30, hy + 98), (cx + 30, hy + 96)], w=3.4)
+    # casco dorado con penacho rojo
+    cas = [(cx - 140, hy - 40), (cx - 100, hy - 120), (cx, hy - 150), (cx + 100, hy - 120), (cx + 140, hy - 40), (cx + 60, hy - 60), (cx - 60, hy - 60)]
+    L.fill(cas, GOLD)
+    L.clipped(cas, lambda t: t.fill([(cx + 20, hy - 200), (cx + 200, hy - 200), (cx + 200, hy), (cx - 10, hy)], GOLD_D, smooth=False, jitter=0))
+    L.outline(cas, w=4.2, pieces=2)
+    for i in range(9):
+        L.mechon((cx - 10 + i * 4, hy - 150), -np.pi / 2 - 0.9 + i * 0.12, L.rng.uniform(60, 100), 18, curva=0.3, color=RED)
+    return L.done()
+
+
+def pierna(tipo):
+    """Pierna con calza y bota; pivote en la cadera (cuelga hacia +y)."""
+    L = Layer(200, 460)
+    L.seed(820 + GUARDIAS.index(tipo))
+    px, py = G_PIERNA
+    largo = {'grande': 330, 'flaco': 380, 'bajo': 260}[tipo]
+    gr = {'grande': 62, 'flaco': 40, 'bajo': 55}[tipo]
+    leg = [(px - gr, py), (px + gr, py), (px + gr * 0.8, py + largo), (px - gr * 0.8, py + largo)]
+    L.fill(leg, (230, 222, 205), smooth=False)
+    L.bordes(leg, w=4)
+    L.zeta((px, py + largo * 0.5), 0.0, n=2, largo=gr * 0.9, w=2.6)    # rodilla
+    bota = [(px - gr * 0.9, py + largo - 40), (px + gr * 0.9, py + largo - 40), (px + gr * 0.9 + 50, py + largo + 50), (px - gr * 0.9, py + largo + 50)]
+    L.fill(bota, INK, smooth=False)
+    L.ink([(px - gr * 0.6, py + largo - 20), (px + gr * 0.5, py + largo - 22)], w=2.4, color=(110, 70, 50))
     return L.done()

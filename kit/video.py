@@ -152,11 +152,43 @@ class Salida:
     def lienzo(self):
         return Image.new('RGBA', (self.w, self.h), (0, 0, 0, 255))
 
-    def poner(self, frame, capa, M):
-        """Dibuja una capa de diseño en el fotograma con una sola transformación afín."""
+    def poner(self, frame, capa, M, f=None, celdas=(18, 32)):
+        """Dibuja una capa de diseño en el fotograma.
+
+        Sin f: una sola transformación afín. Con f (una deformación de diseño, ver deformar()): la cámara y la
+        deformación se aplican juntas en una malla sobre la salida, con un solo remuestreo (la línea no se ablanda).
+        """
         inv = np.linalg.inv(M)
-        im = capa.transform((self.w, self.h), Image.AFFINE, data=tuple(inv[:2].ravel()), resample=Image.BICUBIC)
+        if f is None:
+            im = capa.transform((self.w, self.h), Image.AFFINE, data=tuple(inv[:2].ravel()), resample=Image.BICUBIC)
+        else:
+            us = np.linspace(0, self.w, celdas[0] + 1).round().astype(int)
+            vs = np.linspace(0, self.h, celdas[1] + 1).round().astype(int)
+            U, V = np.meshgrid(us.astype(float), vs.astype(float))
+            X = inv[0, 0] * U + inv[0, 1] * V + inv[0, 2]
+            Y = inv[1, 0] * U + inv[1, 1] * V + inv[1, 2]
+            SX, SY = f(X, Y)
+            malla = []
+            for j in range(len(vs) - 1):
+                for i in range(len(us) - 1):
+                    malla.append(((int(us[i]), int(vs[j]), int(us[i + 1]), int(vs[j + 1])),
+                                  (SX[j, i], SY[j, i], SX[j + 1, i], SY[j + 1, i],
+                                   SX[j + 1, i + 1], SY[j + 1, i + 1], SX[j, i + 1], SY[j, i + 1])))
+            im = capa.transform((self.w, self.h), Image.MESH, malla, resample=Image.BICUBIC)
         frame.alpha_composite(im)
+
+    def poner_luz(self, frame, capa, M, fuerza=1.0):
+        """Capa de luz en modo «trama» (screen): aclara sin tapar, como un haz que pasa por delante."""
+        inv = np.linalg.inv(M)
+        im = capa.transform((self.w, self.h), Image.AFFINE, data=tuple(inv[:2].ravel()), resample=Image.BILINEAR)
+        a = np.asarray(im, float)
+        al = a[..., 3:4] / 255 * fuerza
+        base = np.asarray(frame, float)
+        rgb = base[..., :3]
+        luz = a[..., :3]
+        scr = 255 - (255 - rgb) * (255 - luz) / 255
+        base[..., :3] = rgb * (1 - al) + scr * al
+        frame.paste(Image.fromarray(base.astype(np.uint8), 'RGBA'))
 
     # ---------------------------------------------------------- acabado
     def acabado(self, img, i):
@@ -168,8 +200,8 @@ class Salida:
                                        .resize((self.w, self.h), Image.BICUBIC), float) / 255 for _ in range(4)]
             yy, xx = np.mgrid[0:self.h, 0:self.w]
             self._vig = 1 - 0.24 * (((xx / self.w - .5) * 1.6) ** 2 + ((yy / self.h - .5) * 1.25) ** 2)
-        # tinta suavizada ~1 px y máscara de enfoque (radio 5, 60 %): borde pálido en cada trazo
-        img = img.filter(ImageFilter.GaussianBlur(1.0 * s))
+        # tinta suavizada ~0,6 px y máscara de enfoque (radio 5, 60 %): borde pálido en cada trazo
+        img = img.filter(ImageFilter.GaussianBlur(0.6 * s))
         img = img.filter(ImageFilter.UnsharpMask(radius=5 * s, percent=60, threshold=0))
         # croma más borroso que el brillo y desplazado 2 px del registro
         y, cb, cr = img.convert('YCbCr').split()
@@ -187,9 +219,9 @@ class Salida:
         br = np.clip((a.mean(2) - 175) / 80, 0, 1)[..., None] * a
         bl = np.asarray(Image.fromarray(br.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(14 * s)), float)
         a += 0.22 * bl
-        # tono cálido, negros levantados a marrón, viñeta
+        # tono cálido, negros algo levantados a marrón oscuro, viñeta
         a = a * np.array([1.03, 0.995, 0.93])
-        a = a * (1 - 30 / 255) + np.array([30, 16, 10])
+        a = a * (1 - 16 / 255) + np.array([16, 8, 5])
         a *= self._vig[..., None]
         # grano fino solo en el brillo (semilla por fotograma: determinista)
         a += np.random.default_rng(1000 + i).normal(0, 4.5, (self.h, self.w))[..., None]

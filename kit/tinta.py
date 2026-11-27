@@ -25,6 +25,7 @@ LILAC = (222, 212, 240)
 MOUTH = (58, 13, 8)
 
 S = 2  # supermuestreo
+GROSOR = 0.82   # factor de los contornos (la referencia usa una plumilla fina)
 
 
 def catmull(pts, closed=False, n=8):
@@ -75,6 +76,42 @@ def offset(pts, d):
     if np.mean(np.sum(N * (c - P), axis=1)) < 0:
         N = -N
     return P + N * d
+
+
+def masa(cx, cy, rx, ry, seed, bultos=(), lump=0.04, n=64):
+    """Cabeza o cuerpo como una masa con bultos donde se quieran: papadas, mofletes, chichones, mentón.
+
+    bultos: (ángulo, cantidad, anchura) — el ángulo en radianes medido como en blob() (pi/2 = abajo),
+    la cantidad en fracción del radio y la anchura en radianes. Da siluetas asimétricas y grumosas.
+    """
+    rng = np.random.default_rng(seed)
+    th = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    r = np.ones_like(th)
+    for k in (2, 3, 5, 7):
+        r += lump / k * 2 * np.sin(k * th + rng.uniform(0, 6.28))
+    for a, amp, w in bultos:
+        d = np.angle(np.exp(1j * (th - a)))
+        r += amp * np.exp(-(d / w) ** 2)
+    return np.stack([cx + np.cos(th) * rx * r, cy + np.sin(th) * ry * r], 1)
+
+
+def ik(hombro, objetivo, l1, l2, codo=1):
+    """Cinemática inversa de dos huesos: ángulos (brazo, antebrazo) para llevar la mano al objetivo.
+
+    Los segmentos se dibujan apuntando hacia +y desde su pivote; R(a) los orienta. codo=±1 elige hacia
+    qué lado se dobla. Devuelve (a1, a2, codo_xy).
+    """
+    S = np.asarray(hombro, float)
+    P = np.asarray(objetivo, float)
+    v = P - S
+    D = np.clip(np.linalg.norm(v), 1e-6, l1 + l2 - 1e-3)
+    base = np.arctan2(-v[0], v[1])
+    al = np.arccos(np.clip((l1 * l1 + D * D - l2 * l2) / (2 * l1 * D), -1, 1))
+    a1 = base + codo * al
+    E = S + l1 * np.array([-np.sin(a1), np.cos(a1)])
+    w = P - E
+    a2 = np.arctan2(-w[0], w[1])
+    return a1, a2, E
 
 
 class Layer:
@@ -157,6 +194,7 @@ class Layer:
 
     def outline(self, pts, w=4.5, pieces=3, color=INK):
         """Contorno cerrado hecho con varios trazos que se solapan (afilados en los extremos)."""
+        w = w * GROSOR
         P = catmull(pts, closed=True, n=4)
         n = len(P)
         k = n // pieces
@@ -167,6 +205,7 @@ class Layer:
 
     def bordes(self, pts, w=4.5, color=INK):
         """Contorno de lados rectos (marcos, cajas): un trazo por lado, que se pasa un poco en las esquinas."""
+        w = w * GROSOR
         P = np.asarray(pts, float)
         for i in range(len(P)):
             a, b = P[i], P[(i + 1) % len(P)]
@@ -192,6 +231,32 @@ class Layer:
         tx = x + np.cos(ang + curva * 1.6) * largo
         ty = y + np.sin(ang + curva * 1.6) * largo
         self.ink([(x, y), (mx, my), (tx, ty)], w=ancho, color=color, taper=(False, True), wob=0.4)
+
+    def pliegue(self, a, b, w=3.4, curva=0.15, color=INK):
+        """Pliegue de tela: trazo que nace fino, engorda y muere en punta, algo curvo."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        d = b - a
+        m = (a + b) / 2 + np.array([-d[1], d[0]]) * curva
+        self.ink([a, m, b], w=w, color=color, taper=(True, True), wob=0.6)
+
+    def tension(self, centro, angulos, largo, w=3.0, desde=0.25):
+        """Pliegues que irradian de un punto de tensión (axila, botón, nudo del delantal)."""
+        cx, cy = centro
+        for a in angulos:
+            l = largo * self.rng.uniform(0.7, 1.15)
+            p0 = (cx + np.cos(a) * l * desde, cy + np.sin(a) * l * desde)
+            p1 = (cx + np.cos(a) * l, cy + np.sin(a) * l)
+            self.pliegue(p0, p1, w=w * self.rng.uniform(0.8, 1.2), curva=self.rng.normal(0, 0.12))
+
+    def zeta(self, p, ang, n=3, largo=34, w=3.0):
+        """Pliegues de compresión en zigzag (codos, rodillas, cintura recogida)."""
+        x, y = p
+        ca, sa = np.cos(ang), np.sin(ang)
+        for i in range(n):
+            off = (i - (n - 1) / 2) * largo * 0.55
+            ox, oy = x - sa * off, y + ca * off
+            l = largo * self.rng.uniform(0.7, 1.1)
+            self.pliegue((ox - ca * l / 2, oy - sa * l / 2), (ox + ca * l / 2 + sa * 8, oy + sa * l / 2 - ca * 8), w=w, curva=0.25 * (-1) ** i)
 
     # ---- texturas -----------------------------------------------------
     def ticks(self, cx, cy, rx, ry, count, length=9, w=2.2, ang=None, color=FINE, alpha=190):
@@ -322,8 +387,8 @@ def hand(L, cx, cy, ang, scale=1.0, lit=True, ring=False, seed=1, spread=0.22, e
 
 
 # ---- figurantes ---------------------------------------------------------
-def figurante(L, x, y, escala, semilla, ropa, piel, sombra=False):
-    """Extra de multitud: misma línea, menos marcas. (x, y) es la base del cuello.
+def figurante(L, x, y, escala, semilla, ropa, piel, sombra=False, suelo=None):
+    """Extra de multitud: misma línea, menos marcas. (x, y) es la base del cuello; con suelo (una y), de cuerpo entero.
 
     ropa: lista de colores de la paleta de la historia; piel: (tono, tono_sombra).
     Cada semilla da una complexión, una cabeza y un sombrero o peinado distintos.
@@ -335,6 +400,15 @@ def figurante(L, x, y, escala, semilla, ropa, piel, sombra=False):
     alto = rng.uniform(0.85, 1.2)
     sk = piel[1] if sombra else piel[0]
     col = ropa[rng.integers(len(ropa))]
+    if suelo is not None and suelo > y + 150 * s:      # abrigo hasta el suelo y piernas
+        abrigo = [(x - 120 * s * ancho, y + 120 * s), (x + 120 * s * ancho, y + 120 * s),
+                  (x + 135 * s * ancho, suelo - 90 * s), (x - 135 * s * ancho, suelo - 90 * s)]
+        for dx in (-45, 45):
+            pie = [(x + (dx - 22) * s, suelo - 100 * s), (x + (dx + 22) * s, suelo - 100 * s), (x + (dx + 30) * s, suelo), (x + (dx - 26) * s, suelo)]
+            L.fill(pie, INK, smooth=False)
+        L.fill(abrigo, col, smooth=False)
+        L.bordes(abrigo, w=3.2)
+        L.pliegue((x - 30 * s, y + 200 * s), (x - 40 * s, suelo - 110 * s), w=2.6)
     # hombros
     hom = blob(x, y + 150 * s, 150 * s * ancho, 130 * s, semilla + 1, lump=0.04, top_flat=0.3)
     L.fill(hom, col)
