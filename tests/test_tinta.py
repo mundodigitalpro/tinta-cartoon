@@ -63,10 +63,13 @@ class TestVideo(unittest.TestCase):
 
     def test_deformar_identidad(self):
         from PIL import Image
+        # imagen opaca: con alfa variable Pillow remuestrea premultiplicado y cambia algún color (también en una afín)
         rng = np.random.default_rng(0)
-        im = Image.fromarray((rng.random((80, 60, 4)) * 255).astype(np.uint8), 'RGBA')
+        a = (rng.random((80, 60, 4)) * 255).astype(np.uint8)
+        a[..., 3] = 255
+        im = Image.fromarray(a, 'RGBA')
         out = deformar(im, lambda X, Y: (X, Y), celdas=(4, 4))
-        self.assertLess(np.abs(np.asarray(out, int) - np.asarray(im, int)).mean(), 1.0)
+        np.testing.assert_array_equal(np.asarray(out), a)
 
     def test_estirar_deja_fijo_el_pivote(self):
         X, Y = estirar((50, 100), 0.3)(np.array([50.0, 80.0]), np.array([100.0, 40.0]))
