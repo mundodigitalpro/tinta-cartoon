@@ -1,0 +1,8 @@
+# Salidas y cachés: no se versionan
+cache/
+salidas/
+*.mp4
+*.wav
+__pycache__/
+*.pyc
+.venv/
